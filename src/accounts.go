@@ -95,6 +95,23 @@ func replacePassword(lines []string, user, newHash string) []string {
 	return out
 }
 
+// readLines returns the file's lines with terminators preserved.
+func readLines(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, nil
+	}
+	lines := strings.SplitAfter(string(data), "\n")
+	// SplitAfter leaves a trailing empty element for content ending in \n
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines, nil
+}
+
 // writeAtomic replaces path with text via a same-directory temp file,
 // matching what the DMS change detector expects to observe.
 func writeAtomic(path, text string) error {
