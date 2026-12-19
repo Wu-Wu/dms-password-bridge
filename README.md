@@ -93,7 +93,7 @@ No extra DMS configuration is needed.
 
 ## Roundcube side
 
-With the docker-roundcubemail image, add to the config volume's
+With the [docker-roundcubemail](https://github.com/Wu-Wu/docker-roundcubemail) image, add to the config volume's
 `custom.inc.php` (plugin options live in the same config space):
 
 ```php
