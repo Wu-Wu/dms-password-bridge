@@ -78,7 +78,10 @@ $config['des_key'] = 'e2ehardcodeddevkey00000000';
 $config['password_confirm_current'] = true;
 $config['password_minimum_length'] = 8;
 $config['password_driver'] = 'httpapi';
-$config['password_httpapi_url'] = 'http://bridge:8080/change/e2e-demo-token';
+PHP
+  # the endpoint embeds the change token; expanded at generation time
+  echo "\$config['password_httpapi_url'] = 'http://bridge:8080/change/${APITOKEN}';" >> "$RT/rc/config/roundcubemail/custom.inc.php"
+  cat >> "$RT/rc/config/roundcubemail/custom.inc.php" <<'PHP'
 $config['password_httpapi_method'] = 'POST';
 // All three field mappings are required: the driver sends nothing for
 // unset names, and the bridge answers 400 on missing fields.
