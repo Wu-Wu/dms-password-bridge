@@ -11,7 +11,7 @@ best-effort response within a few days, no SLA.
 
 | Version | Supported |
 | --- | --- |
-| latest release (`latest`) | ✅ |
+| latest release (now `v0.1.0`, `latest`) | ✅ |
 | older tags | ❌ as-is; fixes ship as a new tag, no backports without a security reason |
 
 ## Scope
