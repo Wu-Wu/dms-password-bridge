@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/Wu-Wu/dms-password-bridge/blob/main/README.md
+    about: Usage, environment variables, compose fragments, release process
+  - name: Security vulnerability
+    url: https://github.com/Wu-Wu/dms-password-bridge/security/advisories/new
+    about: Private vulnerability reporting, please no public issues
