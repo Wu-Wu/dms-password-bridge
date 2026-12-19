@@ -1,0 +1,236 @@
+name: Build and Release
+
+# Publish flow: git tag v<X.Y.Z> -> tests, then image builds on native runners
+# for both arches -> multi-arch <tag> and latest manifests in
+# ghcr.io/wu-wu/dms-password-bridge (pushed with the built-in GITHUB_TOKEN, no
+# secrets needed) and Docker Hub -> GitHub release with the image addresses and
+# a changelog since the previous release tag (the full history on the first
+# release). Prerequisite: the ghcr package is created by the first push under
+# GITHUB_TOKEN. Docker Hub needs the DOCKERHUB_TOKEN secret; the namespace
+# comes from the optional DOCKERHUB_USER variable (default: wuwux).
+# Optional (private Harbor): variables PVTHUB_HOSTNAME/PVTHUB_USERNAME +
+# secret PVTHUB_TOKEN. publish mirrors only the multi-arch manifests
+# (<tag>/latest; the sources are the ghcr arch tags) and only for release tags:
+# sha-<12> smoke builds never reach the private registry. It is deliberately
+# absent from the Step Summary and the release notes. This is best-effort: a
+# private-registry failure yields a warning/red step but does not fail the
+# pipeline. Empty PVTHUB_HOSTNAME -> private steps are skipped.
+# PRs run the test suite and build images without publishing.
+
+on:
+  push:
+    tags:
+      - v*
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # ghcr paths must be lowercase; fixed constant survives repo renames by intent
+  IMAGE_GHCR: ghcr.io/wu-wu/dms-password-bridge
+  IMAGE_DOCKERHUB: ${{ vars.DOCKERHUB_USER != '' && format('docker.io/{0}/dms-password-bridge', vars.DOCKERHUB_USER) || 'docker.io/wuwux/dms-password-bridge' }}
+  # empty PVTHUB_HOSTNAME -> empty string -> private steps are skipped
+  IMAGE_PVTHUB: ${{ vars.PVTHUB_HOSTNAME != '' && format('{0}/ci-roundcubemail/dms-password-bridge', vars.PVTHUB_HOSTNAME) || '' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: gofmt, vet and unit tests
+        # the Makefile harness runs the go toolchain in golang:1.26 with
+        # named cache volumes; SUITE-RAN is echoed only when tests executed
+        run: make test
+        shell: bash
+
+  build:
+    needs: test
+    permissions:
+      packages: write   # pushes intermediate -amd64/-arm64 images to ghcr via GITHUB_TOKEN
+    strategy:
+      fail-fast: false   # one arch failing does not cancel the other
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm   # native arm64, free for public repos
+    runs-on: ${{ matrix.runner }}
+    name: build (${{ matrix.arch }})
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Login to ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to Docker Hub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ vars.DOCKERHUB_USER != '' && vars.DOCKERHUB_USER || 'wuwux' }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push (native ${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          # PR builds get a sha tag and are never published (GITHUB_REF_NAME
+          # on a PR is "N/merge", the slash is not a valid docker tag char)
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAG="${GITHUB_REF_NAME}"; else TAG="sha-${GITHUB_SHA::12}"; fi
+          docker build \
+            --platform "linux/${{ matrix.arch }}" \
+            -t "$IMAGE_GHCR:${TAG}-${{ matrix.arch }}" \
+            -t "$IMAGE_DOCKERHUB:${TAG}-${{ matrix.arch }}" \
+            --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --build-arg BUILD_VERSION="$TAG" \
+            --build-arg BUILD_REVISION="$GITHUB_SHA" \
+            .
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            docker push "$IMAGE_GHCR:${TAG}-${{ matrix.arch }}"
+            docker push "$IMAGE_DOCKERHUB:${TAG}-${{ matrix.arch }}"
+          fi
+        shell: bash
+
+  publish:
+    needs: [test, build]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    steps:
+      - name: Login to ghcr.io
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          registry: docker.io
+          username: ${{ vars.DOCKERHUB_USER != '' && vars.DOCKERHUB_USER || 'wuwux' }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Login to private Harbor
+        if: vars.PVTHUB_HOSTNAME != '' && github.ref_type == 'tag'
+        continue-on-error: true   # best-effort
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ vars.PVTHUB_HOSTNAME }}
+          username: ${{ vars.PVTHUB_USERNAME }}
+          password: ${{ secrets.PVTHUB_TOKEN }}
+
+      - name: Compose multi-arch manifests
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAG="${GITHUB_REF_NAME}"; else TAG="sha-${GITHUB_SHA::12}"; fi
+          # manual dispatch is a smoke build: only sha-<12> is published,
+          # latest moves exclusively on a release push tag
+          latest=()
+          if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+            latest=(-t "$IMAGE_GHCR:latest")
+          fi
+          docker buildx imagetools create \
+            -t "$IMAGE_GHCR:$TAG" "${latest[@]+"${latest[@]}"}" \
+            "$IMAGE_GHCR:$TAG-amd64" "$IMAGE_GHCR:$TAG-arm64"
+          # same sources into Docker Hub: blobs are materialized cross-registry,
+          # the result is a self-contained mirror with an identical digest
+          dhlatest=()
+          if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+            dhlatest=(-t "$IMAGE_DOCKERHUB:latest")
+          fi
+          docker buildx imagetools create \
+            -t "$IMAGE_DOCKERHUB:$TAG" "${dhlatest[@]+"${dhlatest[@]}"}" \
+            "$IMAGE_GHCR:$TAG-amd64" "$IMAGE_GHCR:$TAG-arm64"
+          # ghcr can lag behind a fresh push for a few seconds, and the summary
+          # inspect must not fail a completed publish: retry, then tolerate
+          {
+            echo "## Summary"
+            echo '```'
+            for _ in 1 2 3 4 5; do
+              if out=$(docker buildx imagetools inspect "$IMAGE_GHCR:$TAG" 2>&1); then
+                break
+              fi
+              sleep 3
+            done
+            echo "${out:-inspect unavailable after 5 attempts}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+      - name: Publish private Harbor manifest (best-effort)
+        if: vars.PVTHUB_HOSTNAME != '' && github.ref_type == 'tag'
+        continue-on-error: true   # a private-registry failure does not fail publish
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAG="${GITHUB_REF_NAME}"; else TAG="sha-${GITHUB_SHA::12}"; fi
+          # only multi-arch manifests go to the private registry; the sources are
+          # the ghcr arch tags, blobs are copied cross-registry
+          docker buildx imagetools create \
+            -t "$IMAGE_PVTHUB:$TAG" -t "$IMAGE_PVTHUB:latest" \
+            "$IMAGE_GHCR:$TAG-amd64" "$IMAGE_GHCR:$TAG-arm64"
+        shell: bash
+
+  release:
+    needs: [build, publish]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # full history + tags for the changelog below
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # unquoted heredoc: $-expansions are needed, so markdown backticks are
+          # escaped, otherwise bash would run them as command substitution
+          cat > notes.md <<EOF
+          dms-password-bridge \`${GITHUB_REF_NAME}\` — multi-arch amd64+arm64.
+
+          Please try out the release images and report any issues at
+          https://github.com/${GITHUB_REPOSITORY}/issues.
+
+          ## Container images
+
+          - GitHub Container Registry: \`${IMAGE_GHCR}:${GITHUB_REF_NAME}\` · \`${IMAGE_GHCR}:latest\`
+          - Docker Hub: \`${IMAGE_DOCKERHUB}:${GITHUB_REF_NAME}\` · \`${IMAGE_DOCKERHUB}:latest\`
+          EOF
+          # changelog: commits since the previous tag reachable from this
+          # one; the full history when there is no previous tag (first release)
+          commit=$(git rev-list -n1 "${GITHUB_REF_NAME}")
+          prev=$(git tag --merged "${commit}^" | sort -V | tail -n 1 || true)
+          if [ -n "$prev" ]; then
+            printf '%s\n' "" "## Changes since \`$prev\`" "" >> notes.md
+            git log --no-merges --pretty=format:'- %s (%h)' "${prev}..${commit}" >> notes.md
+          else
+            printf '\n## Initial release\n\n' >> notes.md
+            git log --no-merges --pretty=format:'- %s (%h)' "${commit}" >> notes.md
+          fi
+          printf '\n' >> notes.md
+          # -R is passed explicitly so this keeps working regardless of the
+          # checkout state
+          if gh release view "${GITHUB_REF_NAME}" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" -R "${GITHUB_REPOSITORY}" --notes-file notes.md
+          else
+            gh release create "${GITHUB_REF_NAME}" -R "${GITHUB_REPOSITORY}" --title "${GITHUB_REF_NAME}" --notes-file notes.md
+          fi
+        shell: bash
