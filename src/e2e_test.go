@@ -30,8 +30,8 @@ func TestE2E(t *testing.T) {
 	host, portStr, _ := strings.Cut(imapAddr, ":")
 
 	cfg := config{
-		token: "test-token", accountsFile: accounts,
-		imapHost: host, imapPort: toPort(t, portStr),
+		token: "test-token", accountsFiles: []string{accounts},
+		imap:        endpoint{host: host, port: toPort(t, portStr)},
 		imapTimeout: 5 * time.Second, minLength: 8,
 	}
 	srv := httptest.NewServer(newMux(newBridge(cfg)))

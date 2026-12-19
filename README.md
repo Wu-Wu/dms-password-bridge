@@ -40,8 +40,9 @@ implementation is pinned against ground-truth glibc `crypt(3)` vectors.
 | Variable                | Default                       | Meaning                                   |
 | ----------------------- | ----------------------------- | ----------------------------------------- |
 | `PWAPI_TOKEN`           | *(required)*                  | Shared secret expected in the URL path.   |
-| `PWAPI_ACCOUNTS_FILE`   | `/config/postfix-accounts.cf` | In-container path to the DMS accounts file. |
+| `PWAPI_ACCOUNTS_FILE`   | `/config/postfix-accounts.cf` | In-container path(s) to DMS accounts files. Comma-separated list: every change is written to all of them (fan-out keeps several DMS instances in lockstep). |
 | `PWAPI_IMAP_URL`        | `imap://mail:143`             | Dovecot endpoint; the scheme picks the transport: `imap://` plaintext, `tls://` STARTTLS before `LOGIN`, `ssl://` implicit TLS (imaps). Default port per scheme: 143, 143, 993. Example: `ssl://mail:993`. |
+| `PWAPI_IMAP_URL_BY_DOMAIN` | unset                      | `;`-separated `domain=url` pairs (same URL dialect). The old-password check for `user@domain` goes to that domain's server; unmapped domains use `PWAPI_IMAP_URL`. |
 | `PWAPI_IMAP_SSL_VERIFY` | `0`                           | `1` verifies the server cert (both TLS modes).         |
 | `PWAPI_IMAP_TIMEOUT`    | `15s`                         | Go-specific: dial/read deadline.          |
 | `PWAPI_LISTEN_ADDR`     | `0.0.0.0`                     | Bind address.                             |
