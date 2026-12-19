@@ -1,0 +1,21 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+  settings:
+    gosec:
+      excludes:
+        # Account file paths come from PWAPI_* operator configuration, never
+        # from request input, so "file inclusion via variable" does not apply.
+        - G304
+  exclusions:
+    rules:
+      # Test fixtures legitimately use world-readable temp files, hard-coded
+      # hashes and unchecked cleanup calls; production code stays strict.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec

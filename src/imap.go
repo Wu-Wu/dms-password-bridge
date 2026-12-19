@@ -38,7 +38,7 @@ func (c imapChecker) loginOK(user, password string) bool {
 	if err != nil {
 		return false
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if err := conn.SetDeadline(time.Now().Add(c.timeout)); err != nil {
 		return false
 	}
@@ -51,7 +51,7 @@ func (c imapChecker) loginOK(user, password string) bool {
 			return false
 		}
 		tc = wrapped
-		defer tc.Close()
+		defer func() { _ = tc.Close() }()
 	}
 	r := bufio.NewReader(tc)
 
@@ -65,10 +65,12 @@ func (c imapChecker) loginOK(user, password string) bool {
 		if err != nil {
 			return false
 		}
-		defer tc.Close()
+		defer func() { _ = tc.Close() }()
 	}
 
-	fmt.Fprintf(tc, "a1 LOGIN %s %s\r\n", quoteIMAP(user), quoteIMAP(password))
+	if _, err := fmt.Fprintf(tc, "a1 LOGIN %s %s\r\n", quoteIMAP(user), quoteIMAP(password)); err != nil {
+		return false
+	}
 	for {
 		line, err := rr.ReadString('\n')
 		if err != nil {
@@ -93,7 +95,9 @@ func (c imapChecker) tlsConfig() *tls.Config {
 // =false skips certificate checks entirely (internal networks with private
 // CAs); true verifies against the system roots.
 func (c imapChecker) startTLSOn(conn net.Conn, r *bufio.Reader) (net.Conn, *bufio.Reader, error) {
-	fmt.Fprintf(conn, "a0 STARTTLS\r\n")
+	if _, err := fmt.Fprintf(conn, "a0 STARTTLS\r\n"); err != nil {
+		return nil, nil, err
+	}
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
