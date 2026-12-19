@@ -2,3 +2,4 @@
 /dms-password-bridge
 *.test
 /contrib/e2e/.runtime/
+/DOCKERHUB.md
