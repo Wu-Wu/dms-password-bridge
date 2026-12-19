@@ -1,0 +1,72 @@
+name: Bug report
+description: The bridge doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Before pasting logs and compose files: strip the change token,
+        passwords, hashes and private hostnames. If the problem is in
+        docker-mailserver or Roundcube itself (not this sidecar), report it
+        upstream.
+  - type: input
+    id: version
+    attributes:
+      label: Bridge image tag and digest
+      description: the image reference from your compose file, and the digest
+        from `docker image inspect` or the registry
+      placeholder: "v0.1.0 / sha256:…"
+    validations:
+      required: true
+  - type: input
+    id: dms
+    attributes:
+      label: docker-mailserver version
+      description: required — the bridge is verified against DMS 15/16/17,
+        behavior differences between major versions are common
+      placeholder: "e.g. 15.1.0 / 16.0.1 / 17.0.0"
+    validations:
+      required: true
+  - type: input
+    id: roundcube
+    attributes:
+      label: Roundcube version (and image)
+      placeholder: "e.g. 1.7.x via ghcr.io/wu-wu/roundcubemail"
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Architecture
+      options: [linux/amd64, linux/arm64, unsure]
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: PWAPI_* environment (token redacted)
+      description: the bridge service's environment block, with PWAPI_TOKEN
+        replaced by a placeholder
+      render: yaml
+  - type: textarea
+    id: repro
+    attributes:
+      label: What happened, and the shortest reproduction
+      placeholder: |
+        1. change password in Roundcube (or POST /change/<token> with curl)
+        2. Expected: …  Actual: …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: bridge container logs and the Dovecot lines around the
+        attempt (`docker logs <bridge>`, `docker logs <mail> 2>&1 | grep -i
+        auth`). Passwords, tokens and hashes stripped, please.
+      render: shell
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant compose fragment
+      description: the mail and pw-bridge services, with secrets redacted;
+        note whether the DMS config volume is mounted rw into both
+      render: yaml

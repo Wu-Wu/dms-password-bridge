@@ -1,0 +1,24 @@
+name: Feature request
+description: An idea for the sidecar
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is hard or impossible today
+      placeholder: As a mail host operator I want …, because …
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: How you'd imagine it working
+      description: A new endpoint? An env knob? Packaging or docs?
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: >
+        Single-maintainer project: PRs that implement the idea are always
+        more persuasive than the idea itself. See CONTRIBUTING.md for the
+        build/test stack a change is expected to pass.
