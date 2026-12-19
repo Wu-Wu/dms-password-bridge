@@ -19,6 +19,7 @@ type imapChecker struct {
 	host      string
 	port      int
 	startTLS  bool
+	sslMode   bool
 	sslVerify bool
 	timeout   time.Duration
 }
@@ -26,6 +27,12 @@ type imapChecker struct {
 // loginOK reports whether user/curpass authenticates. All errors (network,
 // protocol, timeout) fold into false: the caller only needs yes/no and must
 // never see which one it was.
+//
+// Transport selection: sslMode (the ssl:// scheme of PWAPI_IMAP_URL) starts
+// straight into a TLS handshake; otherwise the connection begins in
+// plaintext and startTLS (tls://) optionally upgrades it before LOGIN. One
+// checker therefore works against a :143 or a :993 endpoint of the same
+// dovecot — the URL scheme is the only knob.
 func (c imapChecker) loginOK(user, password string) bool {
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(c.host, strconv.Itoa(c.port)), c.timeout)
 	if err != nil {
@@ -35,15 +42,25 @@ func (c imapChecker) loginOK(user, password string) bool {
 	if err := conn.SetDeadline(time.Now().Add(c.timeout)); err != nil {
 		return false
 	}
-	r := bufio.NewReader(conn)
+
+	tc := net.Conn(conn)
+	implicit := c.sslMode
+	if implicit {
+		wrapped := tls.Client(conn, c.tlsConfig())
+		if err := wrapped.Handshake(); err != nil {
+			return false
+		}
+		tc = wrapped
+		defer tc.Close()
+	}
+	r := bufio.NewReader(tc)
 
 	greeting, err := r.ReadString('\n')
 	if err != nil || !strings.HasPrefix(greeting, "* OK") {
 		return false
 	}
-	tc := net.Conn(conn)
 	rr := r
-	if c.startTLS {
+	if !implicit && c.startTLS {
 		tc, rr, err = c.startTLSOn(conn, r)
 		if err != nil {
 			return false
@@ -61,6 +78,14 @@ func (c imapChecker) loginOK(user, password string) bool {
 			return strings.HasPrefix(line, "a1 OK")
 		}
 		// untagged responses are irrelevant to the LOGIN outcome
+	}
+}
+
+// tlsConfig builds the client config shared by STARTTLS and implicit TLS.
+func (c imapChecker) tlsConfig() *tls.Config {
+	return &tls.Config{
+		ServerName:         c.host,
+		InsecureSkipVerify: !c.sslVerify, //nolint:gosec // explicit operator choice via env
 	}
 }
 
@@ -87,10 +112,7 @@ func (c imapChecker) startTLSOn(conn net.Conn, r *bufio.Reader) (net.Conn, *bufi
 			break
 		}
 	}
-	tc := tls.Client(conn, &tls.Config{
-		ServerName:         c.host,
-		InsecureSkipVerify: !c.sslVerify, //nolint:gosec // explicit operator choice via env
-	})
+	tc := tls.Client(conn, c.tlsConfig())
 	if err := tc.Handshake(); err != nil {
 		return nil, nil, err
 	}

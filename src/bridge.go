@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -16,6 +18,7 @@ type config struct {
 	imapHost      string
 	imapPort      int
 	imapStartTLS  bool
+	imapSSL       bool
 	imapSSLVerify bool
 	listenAddr    string
 	listenPort    int
@@ -27,12 +30,12 @@ func configFromEnv() (*config, error) {
 	c := &config{
 		token:        os.Getenv("PWAPI_TOKEN"),
 		accountsFile: envOr("PWAPI_ACCOUNTS_FILE", "/config/postfix-accounts.cf"),
-		imapHost:     envOr("PWAPI_IMAP_HOST", "mail"),
 		minLength:    8,
 		listenAddr:   envOr("PWAPI_LISTEN_ADDR", "0.0.0.0"),
 	}
 	var err error
-	if c.imapPort, err = envInt("PWAPI_IMAP_PORT", 143); err != nil {
+	if c.imapHost, c.imapPort, c.imapStartTLS, c.imapSSL, err =
+		parseImapURL(envOr("PWAPI_IMAP_URL", "imap://mail:143")); err != nil {
 		return nil, err
 	}
 	if c.listenPort, err = envInt("PWAPI_LISTEN_PORT", 8080); err != nil {
@@ -44,12 +47,53 @@ func configFromEnv() (*config, error) {
 	if c.imapTimeout, err = envDuration("PWAPI_IMAP_TIMEOUT", 15*time.Second); err != nil {
 		return nil, err
 	}
-	c.imapStartTLS = os.Getenv("PWAPI_IMAP_STARTTLS") == "1"
 	c.imapSSLVerify = os.Getenv("PWAPI_IMAP_SSL_VERIFY") == "1"
 	if c.token == "" {
 		return nil, errTokenRequired
 	}
 	return c, nil
+}
+
+// parseImapURL reads the Dovecot endpoint from PWAPI_IMAP_URL. The scheme
+// selects the transport, mirroring Roundcube's imap_host dialect:
+//
+//	imap://host[:port]  plaintext (default port 143)
+//	tls://host[:port]   STARTTLS before LOGIN (default port 143)
+//	ssl://host[:port]   implicit TLS, aka imaps (default port 993)
+func parseImapURL(raw string) (host string, port int, startTLS, sslMode bool, err error) {
+	u, perr := url.Parse(raw)
+	if perr != nil {
+		return "", 0, false, false, fmt.Errorf("PWAPI_IMAP_URL: %w", perr)
+	}
+	switch u.Scheme {
+	case "imap":
+	case "tls":
+		startTLS = true
+	case "ssl":
+		sslMode = true
+	default:
+		return "", 0, false, false, fmt.Errorf("PWAPI_IMAP_URL: scheme %q unsupported (use imap://, tls:// or ssl://)", u.Scheme)
+	}
+	host = u.Hostname()
+	if host == "" {
+		return "", 0, false, false, fmt.Errorf("PWAPI_IMAP_URL: missing host in %q", raw)
+	}
+	if u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", 0, false, false, fmt.Errorf("PWAPI_IMAP_URL: only scheme://host[:port] is accepted, got %q", raw)
+	}
+	p := u.Port()
+	if p == "" {
+		port = 143
+		if sslMode {
+			port = 993
+		}
+		return host, port, startTLS, sslMode, nil
+	}
+	port, err = strconv.Atoi(p)
+	if err != nil || port < 1 || port > 65535 {
+		return "", 0, false, false, fmt.Errorf("PWAPI_IMAP_URL: bad port in %q", raw)
+	}
+	return host, port, startTLS, sslMode, nil
 }
 
 var errTokenRequired = &configError{"PWAPI_TOKEN is required"}
@@ -109,6 +153,7 @@ func newBridge(cfg config) *bridge {
 			host:      cfg.imapHost,
 			port:      cfg.imapPort,
 			startTLS:  cfg.imapStartTLS,
+			sslMode:   cfg.imapSSL,
 			sslVerify: cfg.imapSSLVerify,
 			timeout:   cfg.imapTimeout,
 		},

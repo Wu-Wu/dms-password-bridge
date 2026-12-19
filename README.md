@@ -41,10 +41,8 @@ implementation is pinned against ground-truth glibc `crypt(3)` vectors.
 | ----------------------- | ----------------------------- | ----------------------------------------- |
 | `PWAPI_TOKEN`           | *(required)*                  | Shared secret expected in the URL path.   |
 | `PWAPI_ACCOUNTS_FILE`   | `/config/postfix-accounts.cf` | In-container path to the DMS accounts file. |
-| `PWAPI_IMAP_HOST`       | `mail`                        | Dovecot host on the shared network.       |
-| `PWAPI_IMAP_PORT`       | `143`                         | Dovecot port.                             |
-| `PWAPI_IMAP_STARTTLS`   | `0`                           | `1` issues STARTTLS before `LOGIN`.       |
-| `PWAPI_IMAP_SSL_VERIFY` | `0`                           | `1` verifies the cert (with STARTTLS).    |
+| `PWAPI_IMAP_URL`        | `imap://mail:143`             | Dovecot endpoint; the scheme picks the transport: `imap://` plaintext, `tls://` STARTTLS before `LOGIN`, `ssl://` implicit TLS (imaps). Default port per scheme: 143, 143, 993. Example: `ssl://mail:993`. |
+| `PWAPI_IMAP_SSL_VERIFY` | `0`                           | `1` verifies the server cert (both TLS modes).         |
 | `PWAPI_IMAP_TIMEOUT`    | `15s`                         | Go-specific: dial/read deadline.          |
 | `PWAPI_LISTEN_ADDR`     | `0.0.0.0`                     | Bind address.                             |
 | `PWAPI_LISTEN_PORT`     | `8080`                        | Bind port.                                |
@@ -72,7 +70,10 @@ services:
     user: "${PWAPI_UID:-1000}:${PWAPI_GID:-1000}"   # owner of ./mail/config
     environment:
       PWAPI_TOKEN: "${PWAPI_TOKEN:?set a long random secret}"
-      PWAPI_IMAP_HOST: mail
+      # TLS as Dovecot offers it: plaintext -> imap://mail:143,
+      # STARTTLS -> tls://mail:143, imaps -> ssl://mail:993
+      PWAPI_IMAP_URL: tls://mail:143
+      PWAPI_IMAP_SSL_VERIFY: "1"
     volumes:
       - ./mail/config:/config:rw
     networks: [mailnet]
