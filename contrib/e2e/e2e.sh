@@ -27,7 +27,7 @@ RC_IMAGE="${RC_IMAGE:-ghcr.io/wu-wu/roundcubemail:1.7.7-re2}"
 BRIDGE_IMAGE="${BRIDGE_IMAGE:-ghcr.io/wu-wu/dms-password-bridge:latest}"
 WEBMAIL_PORT="${WEBMAIL_PORT:-18090}"
 BRIDGE_PORT="${BRIDGE_PORT:-18081}"
-APITOKEN="e2e-demo""-token"
+APITOKEN="e2e-demo-token"
 E2E_PASSWORD="${E2E_PASSWORD:-OldPass123}"
 
 # sha512-crypt digest of $E2E_PASSWORD (doveadm pw -s SHA512-CRYPT).
