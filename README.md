@@ -139,6 +139,10 @@ old password replay is rejected, a second change authenticates with the new
 one, comments/attrs survive, no tmp leftovers, healthz degrades on an
 unwritable file.
 
+For a live end-to-end demo stack (three docker-mailserver generations +
+Roundcube + this bridge, all generated locally), see
+[`contrib/e2e/README.md`](contrib/e2e/README.md).
+
 ## Scope and security notes
 
 * Changes passwords of **existing** file-provisioner accounts only; account

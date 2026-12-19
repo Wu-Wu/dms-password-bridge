@@ -1,3 +1,4 @@
 /dist/
 /dms-password-bridge
 *.test
+/contrib/e2e/.runtime/
