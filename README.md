@@ -67,7 +67,7 @@ services:
     networks: [mailnet]
 
   pw-bridge:
-    image: dms-password-bridge:latest
+    image: ghcr.io/wu-wu/dms-password-bridge:latest
     user: "${PWAPI_UID:-1000}:${PWAPI_GID:-1000}"   # owner of ./mail/config
     environment:
       PWAPI_TOKEN: "${PWAPI_TOKEN:?set a long random secret}"
