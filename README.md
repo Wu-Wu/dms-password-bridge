@@ -154,8 +154,10 @@ unwritable file.
 
 ## Attributions
 
-Password hashing uses [github.com/smlx/hashy](https://github.com/smlx/hashy)
-(Apache-2.0, pure Go). Its output is validated against glibc `crypt(3)`
+Password hashing uses
+[github.com/GehirnInc/crypt](https://github.com/GehirnInc/crypt)
+(BSD-2-Clause, pure Go, a port of Ulrich Drepper's SHA512-crypt
+specification). Its output is validated against glibc `crypt(3)`
 ground-truth vectors in `accounts_test.go`.
 
 ## License

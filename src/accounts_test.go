@@ -1,14 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
 
 // glibcVectors are ground-truth outputs of glibc crypt(3) ($6$, generated
 // with python:3.12-slim, the same libc dovecot's SHA512-CRYPT scheme calls).
-// A zero-length salt vector was deliberately dropped: crypt(3) tolerates it,
-// hashy's parser rejects it, and dovecot never emits it.
+// A zero-length salt vector was deliberately dropped: dovecot never emits it.
 var glibcVectors = []struct {
 	pw, salt string
 	cost     uint
@@ -48,11 +48,15 @@ var glibcVectors = []struct {
 
 func TestGlibcVectorsHash(t *testing.T) {
 	for _, v := range glibcVectors {
-		digest, err := sha512cryptFn.Hash([]byte(v.pw), []byte(v.salt), v.cost)
+		spec := v.salt
+		if v.cost != 5000 {
+			spec = fmt.Sprintf("rounds=%d$%s", v.cost, v.salt)
+		}
+		got, err := hashWithSalt(v.pw, spec)
 		if err != nil {
 			t.Fatalf("hash %q: %v", v.pw, err)
 		}
-		if got := formatGlibc(digest, []byte(v.salt), v.cost); got != v.hash {
+		if got != v.hash {
 			t.Errorf("hash mismatch for %q/salt %q:\n got %s\nwant %s", v.pw, v.salt, got, v.hash)
 		}
 	}

@@ -1,44 +1,69 @@
 package main
 
 import (
+	"crypto/rand"
 	"crypto/subtle"
 	"fmt"
 	"os"
 	"strings"
 
-	"github.com/smlx/hashy/pkg/pwhash/sha512crypt"
+	gehirn "github.com/GehirnInc/crypt"
+	_ "github.com/GehirnInc/crypt/sha512_crypt"
 )
 
-var sha512cryptFn = sha512crypt.Function{}
+// sha512Crypter implements SHA512-crypt ($6$) in pure Go, a port of Ulrich
+// Drepper's published algorithm — the same one glibc crypt(3) and therefore
+// dovecot's SHA512-CRYPT scheme run. (An earlier revision used
+// github.com/smlx/hashy; it emitted invalid digests for roughly 4% of
+// password/salt pairs — dovecot rejected them at login — so it is banned
+// here on correctness grounds, not taste.)
+var sha512Crypter = gehirn.SHA512.New()
 
 // storedPrefix is what DMS/dovecot put before the raw $6$ hash in
 // postfix-accounts.cf field 2: "{SHA512-CRYPT}$6$...".
 const storedPrefix = "{SHA512-CRYPT}"
 
-// makeHash returns the accounts.cf field-2 value for plaintext: a fresh
-// random 16-char salt, 5000 rounds (glibc default), dovecot-compatible
-// encoding.
-func makeHash(plaintext string) (string, error) {
-	salt, err := sha512cryptFn.GenerateSalt()
-	if err != nil {
+// saltAlphabet is the crypt(3) salt charset [./A-Za-z0-9]; its 64 characters
+// divide a byte's 256 values evenly, so the reduction is unbiased.
+const saltAlphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+func generateSalt(n int) (string, error) {
+	raw := make([]byte, n)
+	if _, err := rand.Read(raw); err != nil {
 		return "", fmt.Errorf("salt: %w", err)
 	}
-	digest, err := sha512cryptFn.Hash([]byte(plaintext), salt, sha512cryptFn.DefaultCost())
+	salt := make([]byte, n)
+	for i, b := range raw {
+		salt[i] = saltAlphabet[b%byte(len(saltAlphabet))]
+	}
+	return string(salt), nil
+}
+
+// hashWithSalt renders the glibc form for plaintext; spec is what goes
+// between the "$6$" marker and the digest: "salt" or "rounds=N$salt".
+// The trailing "$" must NOT be included — the underlying library parses it
+// as part of the salt whenever a rounds= field is present.
+func hashWithSalt(plaintext, spec string) (string, error) {
+	enc, err := sha512Crypter.Generate([]byte(plaintext), []byte("$6$"+spec))
 	if err != nil {
 		return "", fmt.Errorf("hash: %w", err)
 	}
-	return storedPrefix + formatGlibc(digest, salt, sha512cryptFn.DefaultCost()), nil
+	return string(enc), nil
 }
 
-// formatGlibc renders the canonical crypt(3) string. hashy's Format always
-// emits rounds=; glibc (and therefore doveadm pw output) omits it when the
-// cost is the default, so we normalize to the same shape.
-func formatGlibc(digest, salt []byte, cost uint) string {
-	full := sha512cryptFn.Format(digest, salt, cost)
-	if cost == sha512cryptFn.DefaultCost() {
-		return strings.Replace(full, "rounds=5000$", "", 1)
+// makeHash returns the accounts.cf field-2 value for plaintext: a fresh
+// random 16-char salt, default rounds and no rounds= marker — the exact
+// shape of doveadm pw -s SHA512-CRYPT output.
+func makeHash(plaintext string) (string, error) {
+	salt, err := generateSalt(16)
+	if err != nil {
+		return "", err
 	}
-	return full
+	enc, err := hashWithSalt(plaintext, salt)
+	if err != nil {
+		return "", err
+	}
+	return storedPrefix + enc, nil
 }
 
 // verifyPlaintext reports whether stored ("{SHA512-CRYPT}$6$...") matches
@@ -46,22 +71,41 @@ func formatGlibc(digest, salt []byte, cost uint) string {
 // omitted (glibc default form) and rounds=5000 explicit.
 func verifyPlaintext(stored, plaintext string) bool {
 	encoded := strings.TrimPrefix(stored, storedPrefix)
-	_, salt, cost, err := sha512cryptFn.Parse([]byte(encoded))
+	spec, ok := cryptSpec(encoded)
+	if !ok {
+		return false
+	}
+	recomputed, err := hashWithSalt(plaintext, spec)
 	if err != nil {
 		return false
 	}
-	recomputed, err := sha512cryptFn.Hash([]byte(plaintext), salt, cost)
-	if err != nil {
-		return false
+	return subtle.ConstantTimeCompare([]byte(recomputed), []byte(encoded)) == 1
+}
+
+// cryptSpec re-derives the hashWithSalt spec from a stored $6$ encoding.
+// Verification goes through our own parse because the library's Verify
+// misparses round-specified hashes.
+func cryptSpec(encoded string) (string, bool) {
+	rest, ok := strings.CutPrefix(encoded, "$6$")
+	if !ok {
+		return "", false
 	}
-	encodedRecomputed := sha512cryptFn.Format(recomputed, salt, cost)
-	candidates := []string{encodedRecomputed, formatGlibc(recomputed, salt, cost)}
-	for _, c := range candidates {
-		if subtle.ConstantTimeCompare([]byte(c), []byte(encoded)) == 1 {
-			return true
+	if after, isRounds := strings.TrimPrefix(rest, "rounds="), strings.HasPrefix(rest, "rounds="); isRounds {
+		rounds, afterSalt, ok := strings.Cut(after, "$")
+		if !ok || rounds == "" {
+			return "", false
 		}
+		salt, _, ok := strings.Cut(afterSalt, "$")
+		if !ok || salt == "" {
+			return "", false
+		}
+		return "rounds=" + rounds + "$" + salt, true
 	}
-	return false
+	salt, _, _ := strings.Cut(rest, "$")
+	if salt == "" {
+		return "", false
+	}
+	return salt, true
 }
 
 // replacePassword returns lines with field 2 replaced for user. Unknown
