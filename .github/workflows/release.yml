@@ -51,6 +51,10 @@ jobs:
         run: make test
         shell: bash
 
+      - name: golangci-lint
+        run: make lint
+        shell: bash
+
   build:
     needs: test
     permissions:
