@@ -4,8 +4,9 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 
-COPY src/ ./src/
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags '-s -w' -o /dms-password-bridge ./src
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags '-s -w' -o /dms-password-bridge ./cmd/dms-password-bridge
 
 # CA bundle for the optional IMAP_SSL_VERIFY path; the binary itself is
 # fully static.

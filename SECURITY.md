@@ -18,7 +18,7 @@ best-effort response within a few days, no SLA.
 
 In scope:
 
-- the Go service (`src/`): token comparison, the change handler, IMAP
+- the Go service (`cmd/`, `internal/`): token comparison, the change handler, IMAP
   verification (STARTTLS/TLS and certificate checks), the sha512-crypt
   implementation and the atomic `postfix-accounts.cf` writer
 - the release pipeline: the CI/CD workflow, image publishing, digest identity

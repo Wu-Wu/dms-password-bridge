@@ -1,9 +1,8 @@
-package main
+package app
 
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,20 +15,9 @@ import (
 	"time"
 )
 
-func main() {
-	healthcheck := flag.Bool("healthcheck", false,
-		"probe the local /healthz and exit (for container HEALTHCHECK)")
-	flag.Parse()
-
-	if *healthcheck {
-		os.Exit(runHealthcheck())
-	}
-	os.Exit(runServer())
-}
-
-// runHealthcheck lets the scratch image health-check itself without
-// shipping curl or wget.
-func runHealthcheck() int {
+// Healthcheck lets the scratch image health-check itself without shipping
+// curl or wget. It returns the process exit code.
+func Healthcheck() int {
 	cfg, err := configFromEnv()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -49,7 +37,9 @@ func runHealthcheck() int {
 	return 0
 }
 
-func runServer() int {
+// Run wires the config, the bridge and the HTTP server and blocks until a
+// termination signal. It returns the process exit code.
+func Run() int {
 	cfg, err := configFromEnv()
 	if err != nil {
 		slog.Error("configuration", "err", err)
