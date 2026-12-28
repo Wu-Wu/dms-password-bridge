@@ -3,7 +3,7 @@
 
 ## Test evidence
 
-- [ ] `src/` change: `make test` passes locally (output contains `SUITE-RAN`)
+- [ ] `cmd/` or `internal/` change: `make test` passes locally (output contains `SUITE-RAN`)
 - [ ] touching hashing code: glibc vectors plus an oracle-verified randomized
       sweep are attached (see CONTRIBUTING.md "Known gotchas")
 - [ ] Dockerfile change: `docker build -t dms-password-bridge:dev .` succeeds

@@ -22,4 +22,4 @@ test: vet
 
 build: vet
 	$(RUN) env GOOS=linux GOARCH=amd64 go build -trimpath \
-		-ldflags '-s -w' -o /src/dist/dms-password-bridge ./src
+		-ldflags '-s -w' -o /src/dist/dms-password-bridge ./cmd/dms-password-bridge
