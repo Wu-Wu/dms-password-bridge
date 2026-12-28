@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: gofmt, vet and unit tests
-        # the Makefile harness runs the go toolchain in golang:1.26 with
+        # the Makefile harness runs the go toolchain in golang:1.27 with
         # named cache volumes; SUITE-RAN is echoed only when tests executed
         run: make test
         shell: bash
