@@ -1,6 +1,6 @@
 # Go toolchain lives in docker only (standing rule): every go command runs
 # through this make harness with named cache volumes.
-IMAGE ?= golang:1.26
+IMAGE ?= golang:1.27
 LINT_IMAGE ?= golangci/golangci-lint:v2.16.0
 RUN := docker run --rm -e CGO_ENABLED=0 \
 	-v $(PWD):/src -w /src \
